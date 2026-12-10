@@ -38,6 +38,8 @@ import {StudioIcon} from './icon'
  * `isBundledDocType()` is what keeps the other two asset types out of `documentTypeListItems()`,
  * and the video asset type is simply missing from it. Read out of sanity 6.9.2's own bundle
  * rather than inferred from behavior, and re-read in 6.18.0 (2026-10-08): still missing.
+ * Re-read in 7.0.0 (2026-12-10): v7 lengthened the list with `RELEASE_DOCUMENT_TYPE` and
+ * `VARIANT_DOCUMENT_TYPE`, and the video asset type is still not on it.
  *
  * It is registered by `mediaLibrary` below and by nothing else — measured by toggling
  * `enabled` and re-running `sanity schemas extract`: off, the type is absent from schema.json
