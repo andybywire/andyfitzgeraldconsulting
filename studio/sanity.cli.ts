@@ -38,8 +38,8 @@ import {defineCliConfig} from 'sanity/cli'
  * What it means now: the deployed Studio loads the latest `sanity` in this major from Sanity's
  * CDN, so it can run AHEAD of the lockfile, which records only what was last tested locally.
  * Version-specific code is where that bites. The `sanity.videoAsset` workaround in
- * sanity.config.ts was read out of one release's bundle — 6.9.2, re-read in 6.18.0 — and nothing
- * announces when a later release makes it dead, so re-read it when upgrading.
+ * sanity.config.ts was read out of one release's bundle — 6.9.2, re-read in 6.18.0 and 7.0.0 —
+ * and nothing announces when a later release makes it dead, so re-read it when upgrading.
  *
  * Presentation and stega's click-to-edit links point at this host — `PUBLIC_SANITY_STUDIO_URL`
  * in the preview build.

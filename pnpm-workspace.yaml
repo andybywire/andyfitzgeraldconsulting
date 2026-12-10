@@ -18,4 +18,5 @@ allowBuilds:
   # package's own `check()`, which would trigger the same download at run time.
   vnu-jar: false
 minimumReleaseAgeExclude:
-  - sanity-plugin-taxonomy-manager@6.2.0 || 6.3.0 || 6.3.1
+  - sanity-plugin-taxonomy-manager@6.2.0 || 6.3.0 || 6.3.1 || 6.4.0 || 6.4.5
+  - sanity-plugin-mermaid-content-model@2.1.0
