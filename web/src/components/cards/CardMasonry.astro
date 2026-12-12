@@ -253,17 +253,46 @@ const {columns = 3, truncate = false, class: className, ...rest}: Props = Astro.
    * which is a visible collapse rather than a reflow.
    *
    * Baseline widely available — Safari 9, Chrome 111, Firefox 113.
+   *
+   * ── EVERY RULE HAS A SECOND SELECTOR, FOR THE WINDOW BEFORE THE SCRIPT ──────
+   *
+   * (Issue #15, 2026-12-12.) A page can mark cards `data-held`, and the truncation rule at
+   * the foot of this block hides them before any script runs. `hidden` is not set yet at
+   * that point, so the first selector would still COUNT a held card it cannot see, and
+   * every card after it would shift one column. On Insights, with the fifth note held, that
+   * leaves an empty cell in the second row of the first paint.
+   *
+   * So each rule carries a second selector, true only in that window, which counts
+   * `of :not([data-held])` instead. It matches exactly when the truncation rule does
+   * (`html.js`, `[data-truncate]`, not yet hydrated), and it is more specific than the
+   * first selector, so wherever the two disagree about a card's column, the window's
+   * count wins. Outside the window it matches nothing:
+   *
+   *   no JS            no `html.js`, so every card shows and the first selector counts
+   *                    them all, held cards included, which is right
+   *   after hydration  held cards are `hidden`, so the first selector already skips them
+   *
+   * A SELECTOR LIST RATHER THAN A SECOND RULE PER COLUMN keeps one declaration per column,
+   * so the two counts cannot drift to different column numbers. The lg rules still win
+   * over the md rules at the wide rung: their window selector carries
+   * `[data-columns='3']` on top of everything the md one has.
    */
   @container style(--breakpoint-md: true) {
     .card-masonry {
       grid-template-columns: repeat(2, 1fr);
     }
 
-    .card-masonry:not(.is-measured) > :global(:nth-child(2n + 1 of :not([hidden]))) {
+    .card-masonry:not(.is-measured) > :global(:nth-child(2n + 1 of :not([hidden]))),
+    html.js
+      .card-masonry[data-truncate]:not([data-hydrated]):not(.is-measured)
+      > :global(:nth-child(2n + 1 of :not([data-held]))) {
       grid-column: 1;
     }
 
-    .card-masonry:not(.is-measured) > :global(:nth-child(2n of :not([hidden]))) {
+    .card-masonry:not(.is-measured) > :global(:nth-child(2n of :not([hidden]))),
+    html.js
+      .card-masonry[data-truncate]:not([data-hydrated]):not(.is-measured)
+      > :global(:nth-child(2n of :not([data-held]))) {
       grid-column: 2;
     }
   }
@@ -274,16 +303,25 @@ const {columns = 3, truncate = false, class: className, ...rest}: Props = Astro.
     }
 
     .card-masonry[data-columns='3']:not(.is-measured)
-      > :global(:nth-child(3n + 1 of :not([hidden]))) {
+      > :global(:nth-child(3n + 1 of :not([hidden]))),
+    html.js
+      .card-masonry[data-columns='3'][data-truncate]:not([data-hydrated]):not(.is-measured)
+      > :global(:nth-child(3n + 1 of :not([data-held]))) {
       grid-column: 1;
     }
 
     .card-masonry[data-columns='3']:not(.is-measured)
-      > :global(:nth-child(3n + 2 of :not([hidden]))) {
+      > :global(:nth-child(3n + 2 of :not([hidden]))),
+    html.js
+      .card-masonry[data-columns='3'][data-truncate]:not([data-hydrated]):not(.is-measured)
+      > :global(:nth-child(3n + 2 of :not([data-held]))) {
       grid-column: 2;
     }
 
-    .card-masonry[data-columns='3']:not(.is-measured) > :global(:nth-child(3n of :not([hidden]))) {
+    .card-masonry[data-columns='3']:not(.is-measured) > :global(:nth-child(3n of :not([hidden]))),
+    html.js
+      .card-masonry[data-columns='3'][data-truncate]:not([data-hydrated]):not(.is-measured)
+      > :global(:nth-child(3n of :not([data-held]))) {
       grid-column: 3;
     }
   }
@@ -351,17 +389,24 @@ const {columns = 3, truncate = false, class: className, ...rest}: Props = Astro.
    *                         arrives, the rule never matches, and every card renders — no
    *                         control the visitor cannot operate, and nothing unreachable.
    *   [data-truncate]       opt-in. An index with no reveal controls must not hide cards
-   *                         it can never show again — the Presentations index has fewer
-   *                         cards than one step, so this is inert there, but a page
-   *                         without <ResultsFooter> would be broken by it.
+   *                         it can never show again — a page without <ResultsFooter>
+   *                         would be broken by it.
    *   :not([data-hydrated]) hands over cleanly. card-index.ts sets that attribute in the
    *                         same synchronous pass in which it starts managing `hidden`,
    *                         so exactly one mechanism truncates at any moment and the two
    *                         cannot disagree.
-   *   :nth-child(n + 25)    plain `nth-child`, deliberately NOT the ladder's
-   *                         `of :not([hidden])`. Nothing is hidden yet at this point, so
-   *                         the two would count identically — and this one has to keep
-   *                         working before the script exists.
+   *   :nth-child(n + 25     `of :not([data-held])`, deliberately NOT the ladder's
+   *     of :not(            `of :not([hidden])`. Nothing is hidden yet at this point, so
+   *     [data-held]))       `[hidden]` would exclude nothing, and this rule has to keep
+   *                         working before the script exists. Counting over unheld cards
+   *                         is what makes the first paint fill to 24 when some are held.
+   *
+   * AND A SECOND SELECTOR FOR THE HELD CARDS THEMSELVES (issue #15, 2026-12-12). A page
+   * marks them at build time; card-index.ts keeps them hidden until "Show all" or a filter.
+   * This is the pre-paint half of that, so the first paint never shows a note the script
+   * is about to take away. An `of S` selector only ever matches elements that match S, so
+   * the `n + 25` selector never reaches a held card, which is why both selectors are needed.
+   * The same four guards apply: no JS, and every held card shows.
    *
    * 25 IS `STEP + 1`, AND STEP LIVES IN scripts/card-index.ts. CSS cannot read it, so
    * the two are bound by this comment and its twin there. If one changes, both change.
@@ -369,7 +414,10 @@ const {columns = 3, truncate = false, class: className, ...rest}: Props = Astro.
    * `:global()` on the child half for the reason every selector here needs it: the cards
    * are slotted and carry the caller's scope, not this component's.
    */
-  html.js .card-masonry[data-truncate]:not([data-hydrated]) > :global(:nth-child(n + 25)) {
+  html.js .card-masonry[data-truncate]:not([data-hydrated]) > :global([data-held]),
+  html.js
+    .card-masonry[data-truncate]:not([data-hydrated])
+    > :global(:nth-child(n + 25 of :not([data-held]))) {
     display: none;
   }
 </style>
@@ -389,6 +437,12 @@ const {columns = 3, truncate = false, class: className, ...rest}: Props = Astro.
    *   - Revealing more cards keeps the balance. Truncation is always a DOM suffix, so a
    *     revealed set is a prefix plus more, and a prefix was already balanced.
    *   - A filter is just a different visible set, and this runs over whatever is left.
+   *
+   * ONE EXCEPTION, AND IT IS THE PAGE'S: "Show all" on an index with `data-held` cards
+   * (issue #15) brings those cards back in date order, mid-sequence, so everything from
+   * the first held card down re-packs, not only what lies below the old end. That is the
+   * cost of showing the held notes where they were published rather than appending them.
+   * "Show more" never releases a held card, so it keeps the prefix property.
    *
    * TIES BREAK LEFTMOST — `<` rather than `<=`, which keeps the earliest index. That is
    * what guarantees the first n cards still read 1, 2, 3 across the top row, because every

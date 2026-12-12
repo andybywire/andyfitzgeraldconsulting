@@ -32,6 +32,7 @@ import {INSIGHTS_INDEX_QUERY} from '../../sanity/queries/insights'
 import {SINGLETON_WORK_BAND_QUERY} from '../../sanity/queries/singletons'
 import {slugify} from '../../lib/slug'
 import {facetGroups} from '../../lib/facets'
+import {heldInRuns} from '../../lib/runs'
 import BaseLayout from '../../layouts/BaseLayout.astro'
 import {FEEDS} from '../../lib/feeds'
 import Band from '../../components/Band.astro'
@@ -133,6 +134,31 @@ const cards = insights.flatMap((item) => {
 })
 
 /**
+ * ── NO MORE THAN FOUR NOTES IN A ROW ────────────────────────────────────────
+ *
+ * (Andy, 2026-12-12, issue #15.) Notes publish far more often than articles, so a burst
+ * of them would push the long-form pieces below the fold. In the DEFAULT view only, the
+ * four most recent notes of any unbroken run show and the rest are held back. "Show all"
+ * and any filter bring them back; "Show more" does not.
+ *
+ * THIS CONSTANT IS THE WHOLE POLICY. Change it to 3 or 5 and nothing else moves: the build
+ * marks the cards, and the shared reveal and <CardMasonry>'s pre-paint rule only ever read
+ * the mark. It is not a token, since no CSS needs the number, and it is not in
+ * scripts/card-index.ts, which Presentations shares.
+ */
+const MAX_NOTES_IN_A_ROW = 4
+
+/*
+ * `cards` is in date order, NEWEST FIRST, and `heldInRuns` keeps the first of each run in
+ * the order it is given. That pairing is what makes "the first four" the four most recent;
+ * reverse the query's `order()` and this would quietly keep the four oldest instead.
+ *
+ * Anything that is not a note ends a run, so a case study does exactly what an article
+ * does. Every note counts, whatever its genre.
+ */
+const held = heldInRuns(cards, (card) => card.isNote, MAX_NOTES_IN_A_ROW)
+
+/**
  * The facet groups, tallied at build time from the same documents the cards come from.
  * `facetGroups` and its `tally` moved to lib/facets.ts when the Presentations index
  * became a second consumer computing the identical thing from a different document set;
@@ -223,12 +249,13 @@ const jsonLd = [
         <CardResults class="results">
           <CardMasonry truncate>
             {
-              cards.map((card) =>
+              cards.map((card, i) =>
                 card.isNote ? (
                   <NoteCard
                     as="h2"
                     data-genre={card.genreSlug}
                     data-topics={card.topicSlugs.length ? card.topicSlugs.join(' ') : undefined}
+                    data-held={held[i] ? '' : undefined}
                     href={card.href}
                     title={card.title}
                     genre={card.genre}
