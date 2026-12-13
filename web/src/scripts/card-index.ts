@@ -44,7 +44,8 @@ const FACET_KEYS: readonly FacetKey[] = ['topic', 'genre']
  * ── THE REVEAL STEP, AND ITS CSS TWIN ────────────────────────────────────────
  *
  * <CardMasonry truncate> carries the pre-paint rule that hides everything past the first
- * `STEP` cards, and CSS cannot read this constant — it is written there as `n + 25`.
+ * `STEP` cards, and CSS cannot read this constant — it is written there as `n + 25`
+ * (counted over cards that are not `data-held`, so held cards do not use up the step).
  * THE TWO MUST AGREE: the CSS floor is `STEP + 1`. Both sides carry a comment naming the
  * other. If this changes, that changes.
  */
@@ -249,6 +250,34 @@ function wireFilter(grid: HTMLElement, nav: HTMLElement) {
    */
   let revealed = STEP
 
+  /*
+   * ── THE HOLD, WHICH IS PART OF THE REVEAL ────────────────────────────────
+   *
+   * (Andy, 2026-12-12, issue #15.) A page can mark cards `data-held` at build time, and
+   * the unfiltered view keeps them hidden until "Show all". Insights uses it for notes past
+   * the fourth in a row; it is the page's own constant that decides which cards. This
+   * module never learns why a card is held, which is what keeps it shareable: Presentations
+   * marks nothing, so the hold is inert there.
+   *
+   * IT BELONGS TO THE REVEAL AXIS, NOT THE FILTER. A filter lifts it, exactly as a filter
+   * lifts the 24-card step, and clearing the filter brings it back unless "Show all" was
+   * pressed. "Show more" does not lift it: more of the balanced view, not everything.
+   *
+   * HELD CARDS DO NOT USE UP THE STEP. The loop below counts only cards it SHOWS, so a
+   * held note is skipped and the step still fills to 24 with older items.
+   *
+   * AN EXPLICIT FLAG, NOT `revealed >= cards.length`. "Show more" caps `revealed` at
+   * `cards.length`, so on a corpus where the last step happens to land on the total, a
+   * flag derived from `revealed` would mistake enough "Show more" presses for "Show all"
+   * and quietly release the held cards.
+   *
+   * NOT A DOM SUFFIX, unlike the step, so the guarantee above needed checking, and it holds
+   * for a different reason. Once hydrated, a held card is `hidden`, and the ladder counts
+   * `of :not([hidden])`, so a gap mid-sequence leaves no hole. Before hydration
+   * <CardMasonry> counts `of :not([data-held])` instead; see its ladder.
+   */
+  let showingAll = false
+
   /* Every slug the page knows about, read off the chips the build already tallied. An
      unrecognised `?topic=` value is dropped against this — and because slugify emits only
      [a-z0-9-], anything that survives is safe to interpolate into a selector without
@@ -429,14 +458,32 @@ function wireFilter(grid: HTMLElement, nav: HTMLElement) {
      * first N that match" rather than "the first N in the DOM". Those are the same thing
      * while the axes stay mutually exclusive; writing it this way means the day they stop
      * being exclusive, this line is already right.
+     *
+     * It is also what makes held cards free. A held card is skipped before the step is
+     * tested, so it never counts toward `revealed` and the step fills with the cards behind
+     * it. The two tallies say WHY the rest are hidden, which is what the controls below
+     * need: `pastStep` is what "Show more" can still add, `heldBack` what only "Show all"
+     * can.
      */
     const filtered = isFiltered(sel)
     const selector = matcher(sel)
+    const holding = !filtered && !showingAll
     let shown = 0
+    let pastStep = 0
+    let heldBack = 0
     for (const card of cards) {
-      const matches = selector === '' || card.matches(selector)
-      card.hidden = !matches || (!filtered && shown >= revealed)
-      if (!card.hidden) shown++
+      if (selector !== '' && !card.matches(selector)) {
+        card.hidden = true
+      } else if (holding && card.hasAttribute('data-held')) {
+        card.hidden = true
+        heldBack++
+      } else if (!filtered && shown >= revealed) {
+        card.hidden = true
+        pastStep++
+      } else {
+        card.hidden = false
+        shown++
+      }
     }
 
     /* The handover: from here `hidden` is the only thing truncating, so the pre-paint CSS
@@ -444,11 +491,18 @@ function wireFilter(grid: HTMLElement, nav: HTMLElement) {
        frame sees both mechanisms or neither. */
     grid.dataset.hydrated = ''
 
-    /* "Show all" while anything is held back; "Show more" only while a further step would
-       leave a remainder — otherwise it is a second button doing exactly what the first one
-       does. Both stay hidden on a corpus smaller than one step, which is the Presentations
-       index today. */
-    if (showMore) showMore.hidden = filtered || revealed + STEP >= cards.length
+    /*
+     * "Show all" while anything is held back; "Show more" only while it would add a card
+     * AND leave something for "Show all" — otherwise it is a second button doing exactly
+     * what the first one does. Both stay hidden on a corpus smaller than one step.
+     *
+     * The "Show more" test was `revealed + STEP >= cards.length` until the hold arrived.
+     * With nothing held this one is the same test, since `pastStep` is then
+     * `cards.length - revealed`. With cards held, a last step that reaches the end of the
+     * unheld cards is NOT the same as "Show all", which would release the held ones too,
+     * so both buttons stay.
+     */
+    if (showMore) showMore.hidden = filtered || pastStep === 0 || (pastStep <= STEP && !heldBack)
     if (showAll) showAll.hidden = filtered || shown >= cards.length
 
     for (const chip of chips) {
@@ -651,7 +705,10 @@ function wireFilter(grid: HTMLElement, nav: HTMLElement) {
   }
 
   showMore?.addEventListener('click', () => reveal(revealed + STEP, showMore))
-  showAll?.addEventListener('click', () => reveal(cards.length, showAll))
+  showAll?.addEventListener('click', () => {
+    showingAll = true
+    reveal(cards.length, showAll)
+  })
 
   /* Back and Forward re-read the URL rather than replaying a stored state object: one
      parser, and an entry written before a vocabulary change still gets cleaned. */
